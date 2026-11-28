@@ -48,7 +48,8 @@ namespace Cerase\ConnectorSchema;
  *             fields: {project.task: [display_name, project_id], '*': [display_name]}
  *             name: ['{display_name} in {project_id} (n. {id})']
  *       recipients:         # which arguments of a tool that sends a mail are To, Cc and Bcc,
- *         send_email: {to: to, cc: cc, bcc: bcc}   # by their path in the call; per tool, or
+ *         send_email: {to: to, cc: cc, bcc: bcc}   # by their path in the call, or a list of paths
+ *         send_mail: {to: [toAddress, extraTo]}    # when a role is in several; per tool, or
  *         execute_tool:                            # by the argument naming the operation
  *           toolName: {send_email: {to: arguments.recipients.to}}
  *       attachments:        # the argument of a tool that sends a mail naming the files it attaches
@@ -350,13 +351,14 @@ final class ApprovalDeclaration
             }
             if (! $byOperation) {
                 $found[] = "approval_display.recipients.{$tool} must map ".implode(', ', self::RECIPIENT_ROLES)
-                    .' to the path of an argument, or name the argument that names the operation';
+                    .' to the path of an argument or a list of them, or name the argument that names the operation';
             }
         }
     }
 
     /**
-     * A map of roles to the path of the argument holding them.
+     * A map of roles to the path of the argument holding them, or to a list of
+     * the paths of the arguments that do.
      *
      * @param  array<mixed>  $map
      */
@@ -365,9 +367,15 @@ final class ApprovalDeclaration
         if ($map === [] || array_is_list($map) || array_diff(array_keys($map), self::RECIPIENT_ROLES) !== []) {
             return false;
         }
-        foreach ($map as $path) {
-            if (! is_string($path) || trim($path) === '') {
+        foreach ($map as $paths) {
+            $paths = is_array($paths) && array_is_list($paths) ? $paths : [$paths];
+            if ($paths === []) {
                 return false;
+            }
+            foreach ($paths as $path) {
+                if (! is_string($path) || trim($path) === '') {
+                    return false;
+                }
             }
         }
 

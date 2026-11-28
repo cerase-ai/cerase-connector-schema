@@ -89,6 +89,16 @@ final class ApprovalDeclarationTest extends TestCase
         ]));
     }
 
+    public function test_a_role_reads_every_argument_a_list_names(): void
+    {
+        // A mail service that takes its extra recipients in arguments of their
+        // own, beside To and Cc.
+        self::assertSame([], ApprovalDeclaration::violations(['recipients' => [
+            'send_mail' => ['to' => ['body.toAddress', 'body.extraTo'], 'cc' => ['body.ccAddress', 'body.extraCc'], 'bcc' => 'body.bccAddress'],
+            'execute_tool' => ['toolName' => ['send_mail' => ['to' => ['arguments.to', 'arguments.extra_to']]]],
+        ]]));
+    }
+
     public function test_a_read_names_one_kind_by_templates_of_its_own(): void
     {
         // A helpdesk ticket's own name carries its number, so the number the
@@ -198,11 +208,15 @@ final class ApprovalDeclarationTest extends TestCase
                 'approval_display.record_names.read.0.tools must be a list of names'],
             'recipients as a list' => [['recipients' => ['to']], 'approval_display.recipients must map a tool to its recipients'],
             'a recipient role nobody reads' => [['recipients' => ['send_email' => ['from' => 'from']]],
-                'approval_display.recipients.send_email must map to, cc, bcc to the path of an argument, or name the argument that names the operation'],
-            'a recipient path that is not a name' => [['recipients' => ['send_email' => ['to' => ['to']]]],
-                'approval_display.recipients.send_email must map to, cc, bcc to the path of an argument, or name the argument that names the operation'],
+                'approval_display.recipients.send_email must map to, cc, bcc to the path of an argument or a list of them, or name the argument that names the operation'],
+            'a recipient path that is not a name' => [['recipients' => ['send_email' => ['to' => [['to']]]]],
+                'approval_display.recipients.send_email must map to, cc, bcc to the path of an argument or a list of them, or name the argument that names the operation'],
+            'a role with an empty list of paths' => [['recipients' => ['send_email' => ['to' => []]]],
+                'approval_display.recipients.send_email must map to, cc, bcc to the path of an argument or a list of them, or name the argument that names the operation'],
+            'a role with a blank path in its list' => [['recipients' => ['send_email' => ['to' => ['to', ' ']]]],
+                'approval_display.recipients.send_email must map to, cc, bcc to the path of an argument or a list of them, or name the argument that names the operation'],
             'an operation with no roles' => [['recipients' => ['execute_tool' => ['toolName' => ['send_email' => 'to']]]],
-                'approval_display.recipients.execute_tool must map to, cc, bcc to the path of an argument, or name the argument that names the operation'],
+                'approval_display.recipients.execute_tool must map to, cc, bcc to the path of an argument or a list of them, or name the argument that names the operation'],
             'attachments as a list' => [['attachments' => ['attachments']], 'approval_display.attachments must map a tool to the argument naming its attachments'],
             'attachments naming no argument' => [['attachments' => ['email_send' => ' ']], 'approval_display.attachments.email_send must name an argument of the tool'],
             'failures as a map' => [['failures' => ['error' => 'Error: ']], 'approval_display.failures must be a list of the openings of a failed answer'],
@@ -235,8 +249,8 @@ final class ApprovalDeclarationTest extends TestCase
             'approval_display.approving.draft_email must be a sentence or rules',
             'approval_display.labels must map a name to words',
             'approval_display.choices.1 must be {fields, values}',
-            'approval_display.recipients.send_email must map to, cc, bcc to the path of an argument, or name the argument that names the operation',
-            'approval_display.recipients.draft_email must map to, cc, bcc to the path of an argument, or name the argument that names the operation',
+            'approval_display.recipients.send_email must map to, cc, bcc to the path of an argument or a list of them, or name the argument that names the operation',
+            'approval_display.recipients.draft_email must map to, cc, bcc to the path of an argument or a list of them, or name the argument that names the operation',
         ], ApprovalDeclaration::violations([
             'wording' => [],
             'display' => [],
