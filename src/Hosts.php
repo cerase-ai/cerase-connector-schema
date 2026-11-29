@@ -5,7 +5,8 @@ declare(strict_types=1);
 namespace Cerase\ConnectorSchema;
 
 /**
- * The hosts a connector's runner reaches outside the platform.
+ * The hosts a connector's runner reaches outside the platform, and the hosts
+ * the egress proxy refuses it on purpose.
  *
  *     hosts:                         # the hosts outside the platform its runner reaches
  *       - api.airtable.com           # a host by name
@@ -13,17 +14,21 @@ namespace Cerase\ConnectorSchema;
  *       - "{ODOO_URL}"               # the host of the address a connection's field holds
  *     hosts: ["*"]                   # any host, for a browser
  *     hosts: []                      # none: the runner reaches only the platform's own services
+ *     refused_hosts: [cs.metrics.example]   # called by the pages it opens, refused on purpose
  *
  * Only a connector that runs in a runner (install mode `command` or `image`)
- * declares it; a connector reached at its own address has no runner and
+ * declares them; a connector reached at its own address has no runner and
  * declares none. The platform's own services are reached through the runner's
- * networks and are never listed. The list is read by name, so it names
- * hosts, never ports or paths.
+ * networks and are never listed. Both lists are read by name, so they name
+ * hosts, never ports or paths. `violations()` checks both.
  */
 final class Hosts
 {
     /** The descriptor key holding the declaration. */
     public const KEY = 'hosts';
+
+    /** The descriptor key holding the hosts its runner is refused on purpose. */
+    public const REFUSED_KEY = 'refused_hosts';
 
     /** Any host, for a connector that follows an address a person supplies. */
     public const ANY = '*';
@@ -57,13 +62,14 @@ final class Hosts
     }
 
     /**
-     * Every reason the declaration cannot be read, one sentence each, naming
-     * the host. Empty when the declaration is valid.
+     * Every reason either declaration cannot be read, one sentence each,
+     * naming the host. Empty when both are valid.
      *
      * A connector with no runner declares nothing: null and an empty list are
      * valid, and any entry is refused. A connector with a runner must declare
-     * the list, which may be empty when it reaches nothing outside the
-     * platform.
+     * `hosts`, which may be empty when it reaches nothing outside the
+     * platform. The optional `refused_hosts` is checked by the same rule: its
+     * entries are host names the egress proxy refuses on purpose.
      *
      * @param  array<string, mixed>  $descriptor
      * @return list<string>
@@ -78,78 +84,122 @@ final class Hosts
         };
 
         $hosts = $descriptor[self::KEY] ?? null;
+        $found = [];
 
         if (! self::runsARunner($descriptor)) {
-            if ($hosts === null || $hosts === []) {
-                return [];
+            if ($hosts !== null && $hosts !== []) {
+                $found[] = $message('hosts_without_runner');
             }
+        } elseif ($hosts === null) {
+            $found[] = $message('hosts_required');
+        } elseif (! is_array($hosts) || ($hosts !== [] && ! array_is_list($hosts))) {
+            $found[] = $message('hosts_not_a_list');
+        } else {
+            $plain = self::notSecretFields($descriptor);
+            $seen = [];
 
-            return [$message('hosts_without_runner')];
-        }
+            foreach ($hosts as $host) {
+                $shown = self::shown($host);
+                $value = is_string($host) ? trim($host) : null;
 
-        if ($hosts === null) {
-            return [$message('hosts_required')];
-        }
-        if (! is_array($hosts) || ($hosts !== [] && ! array_is_list($hosts))) {
-            return [$message('hosts_not_a_list')];
-        }
+                if ($value !== null && isset($seen[strtolower($value)])) {
+                    $found[] = $message('host_duplicate', [':host' => $shown]);
+                }
+                if ($value !== null) {
+                    $seen[strtolower($value)] = true;
+                }
 
-        $plain = self::notSecretFields($descriptor);
-        $found = [];
-        $seen = [];
+                if ($value === null || $value === '') {
+                    $found[] = $message('host_invalid', [':host' => $shown]);
 
-        foreach ($hosts as $host) {
-            $shown = self::shown($host);
-            $value = is_string($host) ? trim($host) : null;
+                    continue;
+                }
 
-            if ($value !== null && isset($seen[strtolower($value)])) {
-                $found[] = $message('host_duplicate', [':host' => $shown]);
-            }
-            if ($value !== null) {
-                $seen[strtolower($value)] = true;
-            }
+                if (preg_match(self::FIELD_REGEX, $value, $matches) === 1) {
+                    if (! isset($plain[$matches[1]])) {
+                        $found[] = $message('host_field_unknown', [
+                            ':host' => $shown,
+                            ':field' => $matches[1],
+                        ]);
+                    }
 
-            if ($value === null || $value === '') {
+                    continue;
+                }
+
+                if ($value === self::ANY) {
+                    if (count($hosts) > 1) {
+                        $found[] = $message('host_any_not_alone');
+                    }
+
+                    continue;
+                }
+
+                if (preg_match(self::NAME_REGEX, $value) === 1) {
+                    continue;
+                }
+
+                // A name with no dot is one of the platform's own services, which
+                // the runner reaches through its networks and never lists here.
+                if (preg_match('~^[A-Za-z0-9_-]+$~', $value) === 1) {
+                    $found[] = $message('host_platform', [':host' => $shown]);
+
+                    continue;
+                }
+
                 $found[] = $message('host_invalid', [':host' => $shown]);
-
-                continue;
             }
+        }
 
-            if (preg_match(self::FIELD_REGEX, $value, $matches) === 1) {
-                if (! isset($plain[$matches[1]])) {
-                    $found[] = $message('host_field_unknown', [
-                        ':host' => $shown,
-                        ':field' => $matches[1],
-                    ]);
-                }
-
-                continue;
-            }
-
-            if ($value === self::ANY) {
-                if (count($hosts) > 1) {
-                    $found[] = $message('host_any_not_alone');
-                }
-
-                continue;
-            }
-
-            if (preg_match(self::NAME_REGEX, $value) === 1) {
-                continue;
-            }
-
-            // A name with no dot is one of the platform's own services, which
-            // the runner reaches through its networks and never lists here.
-            if (preg_match('~^[A-Za-z0-9_-]+$~', $value) === 1) {
-                $found[] = $message('host_platform', [':host' => $shown]);
-
-                continue;
-            }
-
-            $found[] = $message('host_invalid', [':host' => $shown]);
+        foreach (self::refusedViolations($descriptor, $hosts, $message) as $violation) {
+            $found[] = $violation;
         }
 
         return array_values(array_unique($found));
+    }
+
+    /**
+     * Whether the egress proxy's suffix rule lets a `hosts` entry reach a name.
+     *
+     * Both sides are lowercased, trimmed and stripped of trailing dots. `*`
+     * reaches anything, an equal entry reaches, and `*.x` reaches a name whose
+     * text, with any leading `*.` removed, ends with `.x` and is longer than
+     * `.x`; so `*.x` never covers `x` itself. A `{FIELD}` and a non-string
+     * entry reach nothing.
+     *
+     * @param  array<array-key, mixed>  $hosts
+     */
+    public static function reaches(array $hosts, string $host): bool
+    {
+        $name = rtrim(strtolower(trim($host)), '.');
+
+        foreach ($hosts as $entry) {
+            if (! is_string($entry)) {
+                continue;
+            }
+
+            $pattern = rtrim(strtolower(trim($entry)), '.');
+
+            if ($pattern === self::ANY) {
+                return true;
+            }
+            if ($pattern === '' || preg_match(self::FIELD_REGEX, $pattern) === 1) {
+                continue;
+            }
+            if ($pattern === $name) {
+                return true;
+            }
+            if (! str_starts_with($pattern, '*.')) {
+                continue;
+            }
+
+            $suffix = substr($pattern, 1);
+            $covered = str_starts_with($name, '*.') ? substr($name, 2) : $name;
+            if (strlen($covered) > strlen($suffix) && str_ends_with($covered, $suffix)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -191,6 +241,73 @@ final class Hosts
         }
 
         return $matches[1];
+    }
+
+    /**
+     * The reasons `refused_hosts` cannot be read, one sentence each, naming
+     * the host. Empty when the key is absent, null or a valid list.
+     *
+     * @param  array<string, mixed>  $descriptor
+     * @param  callable(string, array<string, string>): string  $message
+     * @return list<string>
+     */
+    private static function refusedViolations(array $descriptor, mixed $hosts, callable $message): array
+    {
+        $refused = $descriptor[self::REFUSED_KEY] ?? null;
+
+        if ($refused === null || $refused === []) {
+            return [];
+        }
+
+        if (! self::runsARunner($descriptor)) {
+            return [$message('refused_hosts_without_runner')];
+        }
+
+        if (! is_array($refused) || ! array_is_list($refused)) {
+            return [$message('refused_hosts_not_a_list')];
+        }
+
+        $reachedBy = is_array($hosts) ? $hosts : [];
+        $found = [];
+        $seen = [];
+
+        foreach ($refused as $entry) {
+            $shown = self::shown($entry);
+            $value = is_string($entry) ? trim($entry) : null;
+
+            if ($value !== null && isset($seen[strtolower($value)])) {
+                $found[] = $message('refused_host_duplicate', [':host' => $shown]);
+            }
+            if ($value !== null) {
+                $seen[strtolower($value)] = true;
+            }
+
+            if ($value === null || $value === '') {
+                $found[] = $message('refused_host_invalid', [':host' => $shown]);
+
+                continue;
+            }
+
+            if (preg_match(self::NAME_REGEX, $value) === 1) {
+                if (self::reaches($reachedBy, $value)) {
+                    $found[] = $message('refused_host_reached', [':host' => $shown]);
+                }
+
+                continue;
+            }
+
+            // A name with no dot is one of the platform's own services, which
+            // the proxy never refuses.
+            if (preg_match('~^[A-Za-z0-9_-]+$~', $value) === 1) {
+                $found[] = $message('refused_host_platform', [':host' => $shown]);
+
+                continue;
+            }
+
+            $found[] = $message('refused_host_invalid', [':host' => $shown]);
+        }
+
+        return $found;
     }
 
     /**

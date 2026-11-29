@@ -34,7 +34,8 @@ management plane.
   says which argument of a tool is a list and the most items one call takes
   (`BatchLimits`).
 - **Hosts** — the shape of a connector's `hosts` list, which says which hosts
-  its runner reaches outside the platform (`Hosts`).
+  its runner reaches outside the platform, and its `refused_hosts` list, the
+  hosts its runner is refused on purpose (`Hosts`).
 - **State** — the shape of a connector's `install_state` block, the one
   directory it keeps across a recreated container, how large it may grow and
   whether the server stays running (`State`).
@@ -357,6 +358,7 @@ Hosts::violations($descriptor, 'it');  // list<string>, empty = valid
 Hosts::runsARunner($descriptor);       // bool
 Hosts::normalize($formState);          // list<string> as stored
 Hosts::fieldOf('{ODOO_URL}');          // 'ODOO_URL'
+Hosts::reaches($hosts, 'cs.metrics.example');  // bool
 ```
 
 Only a connector with an install command or image declares it, and must. A
@@ -367,6 +369,18 @@ through the runner's networks and are never listed. The form field stays
 editable when `disabledWhen` locks the rest. An empty field in a form is
 stored as `[]`, a declaration that the runner reaches nothing outside the
 platform.
+
+A browser connector's pages call hosts the connector does not need. Listing
+them in `refused_hosts` keeps the egress proxy refusing them and tells the
+platform the refusal is expected. It takes the same syntax as a `hosts` name,
+`name` or `*.name`, never `*` or `{FIELD}`, only on a connector with a runner,
+and none may be reached by `hosts`: the suffix rule means `*.x` covers its
+subdomains, never `x`.
+
+```yaml
+refused_hosts:
+  - cs.metrics.example          # called by the pages it opens, refused on purpose
+```
 
 ## The memory a container gets
 
