@@ -120,7 +120,7 @@ without side effects.
 | `visibleWhen(Closure $gate)` | Show both sections only when `fn (Get): bool` is true | always visible |
 | `disabledWhen(Closure $gate)` | Disable every descriptor field when truthy; the closure goes straight to Filament's `->disabled()`, so it may inject `$operation`, `$get`, `$record` | editable |
 | `strictCrossField(bool $on = true)` | Make the two cross-field rules required on the form | off |
-| `publishedByOthers(bool $on = true)` | The connector is published by somebody else: its image must be pinned by digest and its remote URL must be `https` on a public host name | off |
+| `publishedByOthers(bool $on = true)` | The connector is published by somebody else: its image must be pinned by digest and its remote URL must be `https` on a public host name, or a `{FIELD}` template naming a field declared `secret: false` | off |
 
 `AuthSection::make($config)` and `InstallSection::make($config)` each return a
 Filament `Section`. The Install section includes the two field-list repeaters,
@@ -362,8 +362,8 @@ Hosts::reaches($hosts, 'cs.metrics.example');  // bool
 ```
 
 Only a connector with an install command or image declares it, and must. A
-connector reached at its own address declares none. `*` is alone, since it
-already means any host. A `{FIELD}` names a field declared `secret: false`. A
+connector reached at its own address declares none, or only the `{FIELD}` its
+address starts with. `*` is alone, since it already means any host. A `{FIELD}` names a field declared `secret: false`. A
 name without a dot is refused because the platform's own services are reached
 through the runner's networks and are never listed. The form field stays
 editable when `disabledWhen` locks the rest. An empty field in a form is
@@ -380,6 +380,43 @@ subdomains, never `x`.
 ```yaml
 refused_hosts:
   - cs.metrics.example          # called by the pages it opens, refused on purpose
+```
+
+## A remote address completed by whoever connects
+
+A connector reached at its own address may leave the whole host to the person
+who connects, as one `{FIELD}` placeholder followed only by a path:
+
+```yaml
+install: {mode: remote_url, remote_url: "{ACME_URL}/mcp"}
+credential_parts:
+  - key: ACME_URL
+    label: Server URL
+    help: The address you open the server at.
+    secret: false
+    optional: false
+  - key: ACME_API_KEY
+    label: API key
+    help: The key you sign in with.
+    secret: true
+    optional: false
+hosts: ["{ACME_URL}"]
+```
+
+The placeholder must be the whole host, followed only by a path such as
+`/mcp`. It is refused when a scheme or host comes before it, or when it carries
+a port, an `@`, a query, a fragment or a second placeholder, a path starting
+with `//`, or a field not declared `secret: false` in `credential_parts`. The
+same rule applies whether the connector is published by others or not; a plain
+address of a connector published by others must still be https on a public host
+name. Its `hosts` may list only that field, as `["{ACME_URL}"]`.
+
+```php
+use Cerase\ConnectorSchema\Rules;
+
+Rules::isRemoteUrlTemplate($url);              // bool: holds a { or }
+Rules::remoteUrlTemplateKey($url);             // KEY of a well-formed template, or null
+Rules::remoteUrlViolations($descriptor, true, 'it');  // list<string>, empty = valid
 ```
 
 ## The memory a container gets

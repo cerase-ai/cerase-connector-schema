@@ -14,6 +14,7 @@ use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Fieldset;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
+use Illuminate\Support\Str;
 
 /**
  * The shared "Install" section of the connector descriptor: how the
@@ -46,10 +47,24 @@ final class InstallSection
 
         $remoteUrl = TextInput::make('install_remote_url')
             ->label($config->label('install.remote_url.label'))
-            ->url()
             ->columnSpanFull()
             ->visible(fn (Get $get): bool => $get('install_mode') === 'remote_url')
-            ->required(fn (Get $get): bool => $get('install_mode') === 'remote_url');
+            ->required(fn (Get $get): bool => $get('install_mode') === 'remote_url')
+            ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
+                // A template is checked by the rule below; any other value is a URL.
+                if (! Rules::isRemoteUrlTemplate((string) $value) && ! Str::isUrl((string) $value)) {
+                    $fail((string) trans('validation.url'));
+                }
+            })
+            ->rule(fn (Get $get): Closure => function (string $attribute, mixed $value, Closure $fail) use ($get, $config): void {
+                $descriptor = [
+                    'install_remote_url' => $value,
+                    'credential_parts' => $get('credential_parts'),
+                ];
+                foreach (Rules::remoteUrlViolations($descriptor, $config->isPublishedByOthers(), $config->getLocale()) as $violation) {
+                    $fail($violation);
+                }
+            });
 
         $image = TextInput::make('install_image')
             ->label($config->label('install.image.label'))
@@ -63,12 +78,6 @@ final class InstallSection
             ->required(fn (Get $get): bool => $get('install_mode') === 'image');
 
         if ($config->isPublishedByOthers()) {
-            $remoteUrl->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail) use ($config): void {
-                if (! Rules::isPublicHttpsUrl((string) $value)) {
-                    $fail($config->label('install.remote_url.public_message'));
-                }
-            });
-
             $image->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail) use ($config): void {
                 if (! Rules::isPinnedImage((string) $value)) {
                     $fail($config->label('install.image.digest_message'));

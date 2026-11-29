@@ -88,7 +88,14 @@ final class Hosts
 
         if (! self::runsARunner($descriptor)) {
             if ($hosts !== null && $hosts !== []) {
-                $found[] = $message('hosts_without_runner');
+                $url = $descriptor['install_remote_url'] ?? null;
+                $key = is_string($url) ? Rules::remoteUrlTemplateKey($url) : null;
+
+                if ($key === null) {
+                    $found[] = $message('hosts_without_runner');
+                } elseif (! self::templateHostsAccepted($descriptor, $hosts, $key)) {
+                    $found[] = $message('hosts_remote_only_its_field', [':field' => $key]);
+                }
             }
         } elseif ($hosts === null) {
             $found[] = $message('hosts_required');
@@ -308,6 +315,28 @@ final class Hosts
         }
 
         return $found;
+    }
+
+    /**
+     * Whether a connector reached at its own template address declares exactly
+     * the one host its address starts with.
+     *
+     * @param  array<string, mixed>  $descriptor
+     */
+    private static function templateHostsAccepted(array $descriptor, mixed $hosts, string $key): bool
+    {
+        if (! is_array($hosts) || ! array_is_list($hosts) || count($hosts) !== 1) {
+            return false;
+        }
+
+        $host = $hosts[0];
+        if (! is_string($host) || trim($host) !== '{'.$key.'}') {
+            return false;
+        }
+
+        // The address is a well-formed template here, so the address rule is
+        // left with one question: does its field hold a value that is not secret.
+        return Rules::remoteUrlViolations($descriptor, false) === [];
     }
 
     /**

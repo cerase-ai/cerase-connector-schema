@@ -25,6 +25,12 @@ use PHPUnit\Framework\TestCase;
  */
 final class PublishedByOthersTest extends TestCase
 {
+    private const ACME_PARTS = [
+        ['key' => 'ACME_URL', 'label' => 'Server URL', 'help' => 'The address you open the server at.', 'secret' => false, 'optional' => false],
+        ['key' => 'ACME_API_KEY', 'label' => 'API key', 'help' => 'The key you sign in with.', 'secret' => true, 'optional' => false],
+        ['key' => 'ACME_PATH', 'label' => 'Path', 'help' => 'The path you open.', 'secret' => false, 'optional' => false],
+    ];
+
     private ?Container $previousContainer = null;
 
     protected function setUp(): void
@@ -99,6 +105,53 @@ final class PublishedByOthersTest extends TestCase
         );
     }
 
+    public function test_a_published_connector_remote_url_may_be_a_template_of_a_plain_field(): void
+    {
+        $field = $this->field(ConnectorSchemaConfig::make()->publishedByOthers(), 'install_remote_url');
+
+        self::assertSame(
+            [],
+            $this->errorsFor($field, '{ACME_URL}/mcp'),
+        );
+    }
+
+    public function test_a_published_connector_remote_url_template_must_name_a_plain_field(): void
+    {
+        $field = $this->field(ConnectorSchemaConfig::make()->publishedByOthers(), 'install_remote_url');
+
+        self::assertContains(
+            strtr($this->label('violation.remote_url_field_not_plain'), [':field' => 'ACME_API_KEY']),
+            $this->errorsFor($field, '{ACME_API_KEY}/mcp'),
+        );
+    }
+
+    public function test_a_published_connector_remote_url_template_must_be_well_formed(): void
+    {
+        $field = $this->field(ConnectorSchemaConfig::make()->publishedByOthers(), 'install_remote_url');
+
+        self::assertContains(
+            $this->label('violation.remote_url_template_invalid'),
+            $this->errorsFor($field, 'https://{ACME_URL}/mcp'),
+        );
+    }
+
+    public function test_an_unpublished_connector_remote_url_may_be_a_template(): void
+    {
+        $field = $this->field(ConnectorSchemaConfig::make(), 'install_remote_url');
+
+        self::assertSame(
+            [],
+            $this->errorsFor($field, '{ACME_URL}/mcp'),
+        );
+    }
+
+    public function test_an_unpublished_connector_remote_url_still_must_be_a_url(): void
+    {
+        $field = $this->field(ConnectorSchemaConfig::make(), 'install_remote_url');
+
+        self::assertNotEmpty($this->errorsFor($field, 'not a url'));
+    }
+
     public function test_the_published_by_others_labels_exist_in_every_locale(): void
     {
         $keys = ['install.image.digest_message', 'install.remote_url.public_message'];
@@ -129,11 +182,11 @@ final class PublishedByOthersTest extends TestCase
             default => null,
         };
 
-        $livewire = new class($mode) extends Livewire implements HasSchemas
+        $livewire = new class($mode, self::ACME_PARTS) extends Livewire implements HasSchemas
         {
             use InteractsWithSchemas;
 
-            public function __construct(public ?string $install_mode) {}
+            public function __construct(public ?string $install_mode, public ?array $credential_parts) {}
         };
 
         $schema = Schema::make($livewire);
@@ -150,6 +203,17 @@ final class PublishedByOthersTest extends TestCase
         }
 
         self::fail("The Install section has no {$name} field.");
+    }
+
+    private function label(string $key): string
+    {
+        $labels = Labels::for('en');
+
+        self::assertArrayHasKey($key, $labels, "{$key} is not defined");
+        $label = $labels[$key];
+        self::assertIsString($label, "{$key} is not a sentence");
+
+        return $label;
     }
 
     /**

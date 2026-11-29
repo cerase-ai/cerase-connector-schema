@@ -207,6 +207,81 @@ final class Rules
     }
 
     /**
+     * Whether the remote address is a template: it holds a `{` or a `}`.
+     *
+     * A template lets whoever connects supply the server's own address, so its
+     * whole host is one `{KEY}` placeholder naming a credential part declared
+     * `secret: false`.
+     */
+    public static function isRemoteUrlTemplate(string $url): bool
+    {
+        return str_contains($url, '{') || str_contains($url, '}');
+    }
+
+    /**
+     * The KEY of a well-formed remote address template, or null.
+     *
+     * Well-formed means the whole host is one `{KEY}` placeholder followed only
+     * by a path. A scheme or host before it, a port, an `@`, a query, a
+     * fragment or a second placeholder is refused. Anchored with \A and \z,
+     * never $, so a trailing newline is refused.
+     */
+    public static function remoteUrlTemplateKey(string $url): ?string
+    {
+        if (preg_match('~\A\{([A-Za-z_][A-Za-z0-9_]*)\}(?:/(?!/)[A-Za-z0-9\-._\~%!$&\'()*+,;=:/]*)?\z~', $url, $matches) !== 1) {
+            return null;
+        }
+
+        return $matches[1];
+    }
+
+    /**
+     * Every reason a remote address cannot be used, one sentence each, in
+     * English or Italian. An empty list means the address is usable.
+     *
+     * A template is held to the same rule whether the connector is published by
+     * others or not: its whole host is one `{KEY}` placeholder naming a
+     * `credential_parts` field declared `secret: false`, followed only by a
+     * path. A plain address of a connector published by others must be https on
+     * a public host name. An absent, null or blank address declares nothing.
+     *
+     * @param  array<string, mixed>  $descriptor
+     * @return list<string>
+     */
+    public static function remoteUrlViolations(array $descriptor, bool $publishedByOthers, string $locale = 'en'): array
+    {
+        $url = $descriptor['install_remote_url'] ?? null;
+        if (! is_string($url) || trim($url) === '') {
+            return [];
+        }
+
+        $labels = Labels::for($locale);
+        $message = static function (string $key, array $replace = []) use ($labels): string {
+            $template = $labels[$key] ?? $key;
+
+            return strtr((string) $template, $replace);
+        };
+
+        if (self::isRemoteUrlTemplate($url)) {
+            $key = self::remoteUrlTemplateKey($url);
+            if ($key === null) {
+                return [$message('violation.remote_url_template_invalid')];
+            }
+            if (! self::isPlainCredentialPart($descriptor, $key)) {
+                return [$message('violation.remote_url_field_not_plain', [':field' => $key])];
+            }
+
+            return [];
+        }
+
+        if ($publishedByOthers && ! self::isPublicHttpsUrl($url)) {
+            return [$message('install.remote_url.public_message')];
+        }
+
+        return [];
+    }
+
+    /**
      * The cross-field descriptor rules, as a PURE function.
      *
      * The first two are the SAME rules the Filament forms enforce via
@@ -566,6 +641,28 @@ final class Rules
         }
 
         return $keys;
+    }
+
+    /**
+     * Whether the key names a `credential_parts` field declared `secret: false`.
+     * A field without the flag counts as secret; `provider_fields` do not count.
+     *
+     * @param  array<string, mixed>  $descriptor
+     */
+    private static function isPlainCredentialPart(array $descriptor, string $key): bool
+    {
+        $parts = CredentialFields::normalize($descriptor['credential_parts'] ?? null);
+        if ($parts === null) {
+            return false;
+        }
+
+        foreach ($parts as $part) {
+            if ($part['key'] === $key && ($part['secret'] ?? true) === false) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
