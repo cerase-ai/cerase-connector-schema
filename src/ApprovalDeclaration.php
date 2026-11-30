@@ -21,6 +21,7 @@ namespace Cerase\ConnectorSchema;
  *       labels:             # what a person reads in place of an argument's key
  *         stage: Fase
  *       unwrap: [arguments] # arguments whose own name is not part of what a person reads
+ *       json_text: [info]   # arguments whose value is text holding a JSON object, read as that object
  *       amounts_in_micros:  # an amount in millionths, and the field naming its currency
  *         amountMicros: currencyCode
  *       choices:            # what a choice's value reads as
@@ -72,7 +73,7 @@ final class ApprovalDeclaration
     public const KEYS = [
         'sentences', 'outcomes', 'approving', 'labels', 'unwrap', 'amounts_in_micros', 'choices',
         'named_ids', 'linked_to', 'dates', 'link', 'record_names', 'recipients',
-        'attachments', 'failures', 'item_failures', 'plurals', 'sections',
+        'attachments', 'failures', 'item_failures', 'plurals', 'sections', 'json_text',
     ];
 
     /** The keys of `item_failures`, the ones it cannot do without first. */
@@ -125,9 +126,11 @@ final class ApprovalDeclaration
             }
         }
         // `sections` names the argument keys whose label prefixes every line
-        // beneath them on an approval card, «LinkedIn › Attiva»: a list of
-        // names, as `unwrap` is.
-        foreach (['unwrap', 'linked_to', 'dates', 'sections'] as $key) {
+        // beneath them on an approval card, «LinkedIn › Attiva», and
+        // `json_text` the arguments a tool takes as text holding a JSON
+        // object, which the card reads as that object's fields: each a list
+        // of names, as `unwrap` is.
+        foreach (['unwrap', 'linked_to', 'dates', 'sections', 'json_text'] as $key) {
             if (isset($block[$key])) {
                 self::names($block[$key], "approval_display.{$key}", $found);
             }

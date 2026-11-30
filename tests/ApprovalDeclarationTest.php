@@ -57,6 +57,7 @@ final class ApprovalDeclarationTest extends TestCase
             'labels' => ['stage' => 'Fase'],
             'unwrap' => ['arguments'],
             'sections' => ['linkedin', 'x'],
+            'json_text' => ['info'],
             'amounts_in_micros' => ['amountMicros' => 'currencyCode', 'budgetMicros' => null],
             'choices' => [['fields' => ['stage'], 'values' => ['NEW' => 'Nuova']]],
             'named_ids' => ['companyId' => 'company'],
@@ -138,7 +139,7 @@ final class ApprovalDeclarationTest extends TestCase
             'an unknown key' => [['wording' => []],
                 'approval_display has unknown key(s) [wording] — it takes sentences, outcomes, approving, labels, unwrap, '
                 .'amounts_in_micros, choices, named_ids, linked_to, dates, link, record_names, recipients, attachments, failures, '
-                .'item_failures, plurals, sections'],
+                .'item_failures, plurals, sections, json_text'],
             'sentences a list' => [['sentences' => ['Inviare']], 'approval_display.sentences must map a tool to a sentence or to rules'],
             'an empty sentence' => [['sentences' => ['send_email' => ' ']], 'approval_display.sentences.send_email is empty'],
             'what approving does as a list' => [['approving' => ['draft_email' => ['x', 'y']]], 'approval_display.approving.draft_email must be a sentence or rules'],
@@ -150,6 +151,8 @@ final class ApprovalDeclarationTest extends TestCase
             'unwrap as a map' => [['unwrap' => ['arguments' => true]], 'approval_display.unwrap must be a list of names'],
             'sections as a map' => [['sections' => ['linkedin' => 'LinkedIn']], 'approval_display.sections must be a list of names'],
             'a blank section' => [['sections' => ['linkedin', ' ']], 'approval_display.sections must be a list of names'],
+            'json text as a map' => [['json_text' => ['info' => true]], 'approval_display.json_text must be a list of names'],
+            'json text as one name' => [['json_text' => 'info'], 'approval_display.json_text must be a list of names'],
             'a blank name linked to' => [['linked_to' => ['targetCompanyId', '']], 'approval_display.linked_to must be a list of names'],
             'a date that is not a name' => [['dates' => [7]], 'approval_display.dates must be a list of names'],
             'an amount without its currency field' => [['amounts_in_micros' => ['amountMicros']],
@@ -267,7 +270,7 @@ final class ApprovalDeclarationTest extends TestCase
         self::assertSame([
             'sentences', 'outcomes', 'approving', 'labels', 'unwrap', 'amounts_in_micros', 'choices',
             'named_ids', 'linked_to', 'dates', 'link', 'record_names', 'recipients', 'attachments', 'failures',
-            'item_failures', 'plurals', 'sections',
+            'item_failures', 'plurals', 'sections', 'json_text',
         ], ApprovalDeclaration::KEYS);
         self::assertSame(['to', 'cc', 'bcc'], ApprovalDeclaration::RECIPIENT_ROLES);
     }
